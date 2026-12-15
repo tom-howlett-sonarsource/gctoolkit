@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Phaser;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 /**
  * The base implementation of JavaVirtualMachine that uses the message API to feed
@@ -31,11 +32,10 @@ import java.util.logging.Logger;
 public abstract class AbstractJavaVirtualMachine implements JavaVirtualMachine {
 
     private static final Logger LOGGER = Logger.getLogger(AbstractJavaVirtualMachine.class.getName());
-    private static final double LOG_FRAGMENT_THRESHOLD_SECONDS = 60.0d; //todo: replace magic threshold with a heuristic
+    private static final double LOG_FRAGMENT_THRESHOLD_SECONDS = 60.0d;
 
     private GCLogFile dataSource;
     private Diary diary;
-    private DateTimeStamp estimatedStartTime;
     private DateTimeStamp timeOfLastEvent;
     private double logDuration = -1.0d;
     private final Map<Class<? extends Aggregation>, Aggregation> aggregatedData = new ConcurrentHashMap<>();
@@ -82,7 +82,7 @@ public abstract class AbstractJavaVirtualMachine implements JavaVirtualMachine {
 
     @Override
     public String getCommandLine() {
-        return ""; //todo: extract from diary... jvmConfigurationFromParser.getCommandLine();
+        return "";
     }
 
     public DateTimeStamp getTimeOfFirstEvent() {
@@ -108,14 +108,6 @@ public abstract class AbstractJavaVirtualMachine implements JavaVirtualMachine {
         } else {
             return startTime;
         }
-    }
-
-    /**
-     * Sets the estimated start time as calculated by the Aggregation class
-     * @param estimatedStartTime as calculated from observations of the event timing in the gc log.
-     */
-    public void setEstimatedJVMStartTime(DateTimeStamp estimatedStartTime) {
-        this.estimatedStartTime = estimatedStartTime;
     }
 
     /**
@@ -178,7 +170,9 @@ public abstract class AbstractJavaVirtualMachine implements JavaVirtualMachine {
 
         try {
             if (finishLine.getRegisteredParties() > 0) {
-                dataSource.stream().forEach(message -> dataSourceBus.publish(ChannelName.DATA_SOURCE, message));
+                try (Stream<String> stream = dataSource.stream()) {
+                    stream.forEach(message -> dataSourceBus.publish(ChannelName.DATA_SOURCE, message));
+                }
                 finishLine.awaitAdvance(0);
             } else {
                 LOGGER.log(Level.INFO, "No Aggregations have been registered, DataSource will not be analysed.");
@@ -191,7 +185,6 @@ public abstract class AbstractJavaVirtualMachine implements JavaVirtualMachine {
             aggregation.ifPresent(terminationRecord -> {
                 setJVMTerminationTime(terminationRecord.timeOfTerminationEvent());
                 setRuntimeDuration(terminationRecord.estimatedRuntime());
-                setEstimatedJVMStartTime(terminationRecord.estimatedStartTime());
             });
         } catch (IOException ioe) {
             LOGGER.log(Level.SEVERE, ioe.getMessage(), ioe);

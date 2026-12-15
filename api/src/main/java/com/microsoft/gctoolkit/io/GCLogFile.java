@@ -30,7 +30,7 @@ import static java.util.ServiceLoader.load;
  */
 public abstract class GCLogFile extends FileDataSource<String> {
 
-    private static final Logger LOGGER = Logger.getLogger(FileDataSource.class.getName());
+    private static final Logger LOGGER = Logger.getLogger(GCLogFile.class.getName());
 
     /**
      * The value used for the implementation of {@link #endOfData()}.
@@ -96,13 +96,16 @@ public abstract class GCLogFile extends FileDataSource<String> {
     public Diary diary() throws IOException {
         if ( diary == null) {
             Diarizer diarizer = diarizer();
-            stream()
-                    .filter(Objects::nonNull)
-                    .map(String::trim)
-                    .filter(s -> s.length() > 0)
-                    .map(diarizer::diarize)
-                    .filter(completed -> completed)
-                    .findFirst();
+            try (Stream<String> stream = stream()) {
+                boolean completed = stream
+                        .filter(Objects::nonNull)
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .anyMatch(diarizer::diarize);
+                if (!completed) {
+                    LOGGER.log(Level.FINE, () -> "Diary did not reach completion for " + path);
+                }
+            }
             this.diary = diarizer.getDiary();
         }
         return diary;
@@ -116,7 +119,7 @@ public abstract class GCLogFile extends FileDataSource<String> {
     // match a line starting with a unified logging decorator,
     // e.g., [0.011s][info ][gc            ] Using G1
     // But have to watch out for things like [ParNew...
-    private static final Pattern LINE_STARTS_WITH_DECORATOR = Pattern.compile("^\\[\\d.+?\\]");
+    private static final Pattern LINE_STARTS_WITH_DECORATOR = Pattern.compile("^\\[\\d[^\\]]++\\]");
     private static final int SHOULD_HAVE_SEEN_A_UNIFIED_DECORATOR_BY_THIS_LINE_IN_THE_LOG = 25;
 
     /**
@@ -142,7 +145,7 @@ public abstract class GCLogFile extends FileDataSource<String> {
         return stream
                 .filter(Objects::nonNull)
                 .map(String::trim)
-                .filter(s -> s.length() > 0)
+                .filter(s -> !s.isEmpty())
                 .limit(limit);
     }
 }
